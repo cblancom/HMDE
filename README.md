@@ -19,12 +19,16 @@ fact is never confused with an inferred one or a gap in the data.
   **Bipartite** and **Community** layouts plus interactive **Force** physics
   (d3-force, CoSE, fCoSE).
 
-  ![Global producer–band network](assets/screenshots/overview-bands.png)
+  <table><tr><td width="42%"><img src="assets/screenshots/overview-albums-config.png" alt="Global overview configuration" width="100%"></td><td><img src="assets/screenshots/overview-albums.png" alt="Global producer–album network" width="100%"></td></tr></table>
+
+  The same view over bands:
+
+  <table><tr><td width="42%"><img src="assets/screenshots/overview-bands-config.png" alt="Band overview configuration" width="100%"></td><td><img src="assets/screenshots/overview-bands.png" alt="Global producer–band network" width="100%"></td></tr></table>
 - **Drill into one producer or band.** The producer ego graph
   (`/producers/:id/graph`) shows a single producer's albums or bands, and the
   band detail graph shows the producers behind one band.
 
-  ![Producer ego graph (album view)](assets/screenshots/producer-graph.png)
+  <table><tr><td width="42%"><img src="assets/screenshots/producer-graph-config.png" alt="Producer graph configuration" width="100%"></td><td><img src="assets/screenshots/producer-graph.png" alt="Producer ego graph (album view)" width="100%"></td></tr></table>
 - **Read the credits with evidence.** Album pages list every credited
   contributor with their role, supporting-recording counts and confidence.
 
