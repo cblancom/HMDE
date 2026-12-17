@@ -7,7 +7,8 @@ type MockResponse = {
 
 export function mockFetchRoutes(routes: Record<string, MockResponse>) {
   const entries = Object.entries(routes).sort(([left], [right]) => right.length - left.length)
-  const mock = vi.fn((input: RequestInfo | URL) => {
+  const mock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    void init
     const url =
       typeof input === 'string'
         ? input

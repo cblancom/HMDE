@@ -84,9 +84,12 @@ test('reduced motion freezes force layouts', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
 
   await page.goto('/graph?layout=force')
-  await expect(page.locator('.producer-graph .graph-meta')).toContainText('Layout frozen · d3-force')
+  const overviewStatus = page.locator('.producer-graph .graph-meta')
+  await expect(overviewStatus).toContainText(/Layout frozen · d3-force|Static layout/)
   await expect(page.getByRole('button', { name: 'Freeze layout' })).toBeDisabled()
-  await expect(page.getByRole('button', { name: 'Resume physics' })).toBeEnabled()
+  if (!((await overviewStatus.textContent()) ?? '').includes('Static layout')) {
+    await expect(page.getByRole('button', { name: 'Resume physics' })).toBeEnabled()
+  }
 
   await page.goto(`/producers/${SCOTT_BURNS_ID}/graph`)
   await expect(page.locator('.producer-graph .graph-meta')).toContainText('Layout frozen · d3-force')

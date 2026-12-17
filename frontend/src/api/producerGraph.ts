@@ -10,8 +10,8 @@ export type ProducerOverviewGraphResponse = Schemas['ProducerOverviewGraphRespon
 export type ProducerOverviewGraphMeta = Schemas['ProducerOverviewGraphMeta']
 export type ProducerOverviewGraphLayout = Schemas['ProducerOverviewGraphLayout']
 export type ProducerGraphView = 'albums' | 'bands'
-export type ProducerOverviewLayout = 'bipartite' | 'community'
-export type GraphLayoutMode = 'force' | ProducerOverviewLayout
+export type ProducerOverviewLayout = 'bipartite' | 'community' | 'force'
+export type GraphLayoutMode = 'force' | 'bipartite' | 'community'
 export type ProducerOverviewSort = 'album_count' | 'band_count' | 'betweenness' | 'name'
 
 export type ProducerGraphOptions = {
@@ -39,7 +39,15 @@ export type ProducerOverviewGraphOptions = {
   maxNodes?: number
   maxEdges?: number
   layout?: ProducerOverviewLayout
+  engine?: string
   analysisRun?: string
+}
+
+export type LayoutCacheInput = {
+  analysisRun: string
+  engine: string
+  layoutKey: string
+  positions: Record<string, [number, number]>
 }
 
 export function getProducerOverviewGraph({
@@ -56,6 +64,7 @@ export function getProducerOverviewGraph({
   maxNodes = 5000,
   maxEdges = 5000,
   layout,
+  engine,
   analysisRun,
 }: ProducerOverviewGraphOptions): Promise<ProducerOverviewGraphResponse> {
   return getJson<ProducerOverviewGraphResponse>(
@@ -73,9 +82,23 @@ export function getProducerOverviewGraph({
       max_nodes: maxNodes,
       max_edges: maxEdges,
       layout,
+      engine: layout === 'force' ? engine : undefined,
       analysis_run: analysisRun,
     })}`,
   )
+}
+
+export function postLayoutCache(input: LayoutCacheInput): Promise<unknown> {
+  return getJson('/api/v1/graph/producers/layouts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      analysis_run_id: input.analysisRun,
+      engine: input.engine,
+      layout_key: input.layoutKey,
+      positions: input.positions,
+    }),
+  })
 }
 
 export function getProducerGraph({

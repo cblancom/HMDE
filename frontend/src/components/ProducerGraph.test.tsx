@@ -7,13 +7,36 @@ import { ProducerGraph } from './ProducerGraph'
 
 const originalMatchMedia = window.matchMedia
 
-const { cytoscapeMock, fcoseMock, layoutRun, layoutStop, layoutOne, destroyMock, fitMock, resizeMock } = vi.hoisted(() => {
+const {
+  cytoscapeMock,
+  fcoseMock,
+  layoutRun,
+  layoutStop,
+  layoutOne,
+  destroyMock,
+  fitMock,
+  resizeMock,
+  nodeElements,
+  layoutPositions,
+} = vi.hoisted(() => {
   const run = vi.fn()
   const stop = vi.fn()
   const one = vi.fn()
   const destroy = vi.fn()
   const fit = vi.fn()
   const resize = vi.fn()
+  const positions: Record<string, { x: number; y: number }> = {
+    'producer-1': { x: 0, y: 0 },
+    'album-1': { x: 500, y: 250 },
+  }
+  const nodes = Object.keys(positions).map((id) => ({
+    id: () => id,
+    position: () => positions[id],
+    data: (key: string) => (key === 'label' ? id : undefined),
+    hasClass: () => false,
+    toggleClass: vi.fn(),
+  }))
+  const collection = (items: unknown[]) => ({ forEach: (fn: (item: never) => void) => items.forEach(fn) })
   const layout = vi.fn(() => ({ run, stop, one }))
   const cy = {
     layout,
@@ -23,6 +46,9 @@ const { cytoscapeMock, fcoseMock, layoutRun, layoutStop, layoutOne, destroyMock,
     removeListener: vi.fn(),
     height: vi.fn(() => 720),
     destroy,
+    nodes: vi.fn(() => collection(nodes)),
+    edges: vi.fn(() => collection([])),
+    batch: vi.fn((fn: () => void) => fn()),
   }
   const factory = vi.fn(() => cy) as ReturnType<typeof vi.fn> & { use: ReturnType<typeof vi.fn> }
   factory.use = vi.fn()
@@ -35,6 +61,8 @@ const { cytoscapeMock, fcoseMock, layoutRun, layoutStop, layoutOne, destroyMock,
     destroyMock: destroy,
     fitMock: fit,
     resizeMock: resize,
+    nodeElements: nodes,
+    layoutPositions: positions,
   }
 })
 
@@ -82,6 +110,8 @@ beforeEach(() => {
   destroyMock.mockClear()
   fitMock.mockClear()
   resizeMock.mockClear()
+  layoutPositions['producer-1'] = { x: 0, y: 0 }
+  layoutPositions['album-1'] = { x: 500, y: 250 }
 })
 
 describe('ProducerGraph', () => {
@@ -336,5 +366,114 @@ describe('ProducerGraph', () => {
     const { unmount } = render(<ProducerGraph graph={graph} />)
     unmount()
     expect(destroyMock).toHaveBeenCalled()
+  })
+
+  it('captures settled positions once for finite engines', () => {
+    const graph = adaptGraph(response, 'albums', { role: 'all', decade: '', subgenre: '' }, 'producer-1')
+    const onSettled = vi.fn()
+    render(<ProducerGraph graph={graph} engine="cose" onSettled={onSettled} />)
+
+    act(() => {
+      ;(layoutOne.mock.calls.at(-1)?.[1] as () => void)()
+    })
+
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    const positions = onSettled.mock.calls[0][0] as Record<string, [number, number]>
+    expect(positions).toEqual({ 'album-1': [500, 250], 'producer-1': [0, 0] })
+  })
+
+  it('does not overwrite the cached layout after a reheat', () => {
+    const graph = adaptGraph(response, 'albums', { role: 'all', decade: '', subgenre: '' }, 'producer-1')
+    const onSettled = vi.fn()
+    render(<ProducerGraph graph={graph} engine="cose" onSettled={onSettled} />)
+
+    act(() => {
+      ;(layoutOne.mock.calls.at(-1)?.[1] as () => void)()
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Reheat' }))
+    act(() => {
+      ;(layoutOne.mock.calls.at(-1)?.[1] as () => void)()
+    })
+
+    expect(onSettled).toHaveBeenCalledTimes(1)
+  })
+
+  it('captures a d3-force layout when the movement settles', () => {
+    vi.useFakeTimers()
+    const graph = adaptGraph(response, 'albums', { role: 'all', decade: '', subgenre: '' }, 'producer-1')
+    const onSettled = vi.fn()
+    render(<ProducerGraph graph={graph} onSettled={onSettled} />)
+
+    expect(onSettled).not.toHaveBeenCalled()
+    act(() => {
+      vi.advanceTimersByTime(5000)
+    })
+
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(/Layout frozen/)).toBeInTheDocument()
+    vi.useRealTimers()
+  })
+
+  it('does not capture settled positions while the document is hidden', () => {
+    vi.useFakeTimers()
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+    try {
+      const graph = adaptGraph(response, 'albums', { role: 'all', decade: '', subgenre: '' }, 'producer-1')
+      const onSettled = vi.fn()
+      render(<ProducerGraph graph={graph} onSettled={onSettled} />)
+
+      act(() => {
+        vi.advanceTimersByTime(5000)
+      })
+
+      expect(onSettled).not.toHaveBeenCalled()
+      expect(screen.getByText(/Physics running/)).toBeInTheDocument()
+    } finally {
+      delete (document as Document & { hidden?: boolean }).hidden
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not capture or freeze a layout whose nodes never spread', () => {
+    vi.useFakeTimers()
+    layoutPositions['producer-1'] = { x: 0, y: 0 }
+    layoutPositions['album-1'] = { x: 0, y: 0 }
+    try {
+      const graph = adaptGraph(response, 'albums', { role: 'all', decade: '', subgenre: '' }, 'producer-1')
+      const onSettled = vi.fn()
+      render(<ProducerGraph graph={graph} onSettled={onSettled} />)
+
+      act(() => {
+        vi.advanceTimersByTime(5000)
+      })
+
+      expect(onSettled).not.toHaveBeenCalled()
+      expect(screen.getByText(/Physics running/)).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('hides and shows elements for a visibility change without rebuilding the graph', () => {
+    const graph = adaptGraph(response, 'albums', { role: 'all', decade: '', subgenre: '' }, 'producer-1')
+    const { rerender } = render(
+      <ProducerGraph
+        graph={graph}
+        visibility={{ nodeIds: new Set(['producer-1', 'album-1']), edgeIds: new Set() }}
+      />,
+    )
+    expect(cytoscapeMock).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <ProducerGraph
+        graph={graph}
+        visibility={{ nodeIds: new Set(['producer-1']), edgeIds: new Set() }}
+      />,
+    )
+
+    expect(cytoscapeMock).toHaveBeenCalledTimes(1)
+    expect(layoutStop).not.toHaveBeenCalled()
+    expect(nodeElements[0].toggleClass).toHaveBeenCalledWith('graph-hidden', false)
+    expect(nodeElements[1].toggleClass).toHaveBeenCalledWith('graph-hidden', true)
   })
 })

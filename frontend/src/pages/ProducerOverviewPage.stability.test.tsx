@@ -12,15 +12,22 @@ vi.mock('../components/ProducerGraph', () => ({
   ProducerGraph: ({
     graph,
     onSelect,
+    onSettled,
   }: {
     graph: unknown
     onSelect?: (id: string, kind: 'node' | 'edge') => void
+    onSettled?: (positions: Record<string, [number, number]>) => void
   }) => {
     captured.graphs.push(graph)
     return (
-      <button type="button" onClick={() => onSelect?.('producer-1', 'node')}>
-        Select node
-      </button>
+      <>
+        <button type="button" onClick={() => onSelect?.('producer-1', 'node')}>
+          Select node
+        </button>
+        <button type="button" onClick={() => onSettled?.({ 'producer-1': [100, 200] })}>
+          Settle layout
+        </button>
+      </>
     )
   },
 }))
@@ -41,6 +48,7 @@ const meta = {
   omitted_bands: 0,
   omitted_albums: 0,
   include_isolated: false,
+  layout_key: 'a'.repeat(64),
   limits: {
     producer_limit: 0,
     band_limit: 0,
@@ -122,7 +130,7 @@ function LocationProbe() {
   return <p data-testid="location">{location.search}</p>
 }
 
-function renderOverview() {
+function renderOverview(route = '/graph') {
   return renderWithProviders(
     <Routes>
       <Route
@@ -135,7 +143,7 @@ function renderOverview() {
         }
       />
     </Routes>,
-    { route: '/graph' },
+    { route },
   )
 }
 
@@ -150,6 +158,9 @@ describe('ProducerOverviewPage stability', () => {
       '/api/v1/taxonomy': { body: { version: '0.2.0', nodes: [] } },
       '/api/v1/bands': { body: bands },
       '/api/v1/producers/producer-1/graph': { body: producerGraph },
+      '/api/v1/graph/producers/layouts': {
+        body: { layout_key: 'a'.repeat(64), node_count: 1, cached: true },
+      },
       '/api/v1/graph/producers': { body: overview },
     })
     renderOverview()
@@ -163,5 +174,36 @@ describe('ProducerOverviewPage stability', () => {
       expect(screen.getByTestId('location').textContent).toContain('selected=producer-1')
     })
     expect(captured.graphs.at(-1)).toBe(initialGraph)
+  })
+
+  it('posts settled force positions once the reader triggers a settle', async () => {
+    const fetchMock = mockFetchRoutes({
+      '/api/v1/taxonomy': { body: { version: '0.2.0', nodes: [] } },
+      '/api/v1/bands': { body: bands },
+      '/api/v1/producers/producer-1/graph': { body: producerGraph },
+      '/api/v1/graph/producers/layouts': {
+        body: { layout_key: 'a'.repeat(64), node_count: 1, cached: true },
+      },
+      '/api/v1/graph/producers': { body: overview },
+    })
+    renderOverview('/graph?layout=force')
+
+    await screen.findByRole('heading', { name: 'Producer network' })
+    fireEvent.click(screen.getByRole('button', { name: 'Settle layout' }))
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/graph/producers/layouts',
+        expect.objectContaining({ method: 'POST' }),
+      )
+    })
+    const postCall = fetchMock.mock.calls.find(([url]) => url === '/api/v1/graph/producers/layouts')
+    const body = JSON.parse(String(postCall?.[1]?.body))
+    expect(body).toEqual({
+      analysis_run_id: 'run-1',
+      engine: 'd3-force',
+      layout_key: 'a'.repeat(64),
+      positions: { 'producer-1': [100, 200] },
+    })
   })
 })

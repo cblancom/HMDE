@@ -46,6 +46,7 @@ E0, E1 and E2 are complete. `001-foundations` and `002-seed-band-explorer` are v
 | 017 | [`017-graph-coreness-radial-layouts`](017-graph-coreness-radial-layouts/spec.md) | E10 follow-up | `web` | Coreness and Rings client-side layouts with a Rings metric selector | 011, 013 | Plan/tasks in review |
 | 018 | [`018-orthogonal-edge-routing`](018-orthogonal-edge-routing/spec.md) | E10 follow-up | `web` | Global curved/orthogonal edge-routing toggle for the overview | 011, 013 | Plan/tasks in review |
 | 019 | [`019-full-corpus-graphs`](019-full-corpus-graphs/spec.md) | E13 follow-up | `api`, `web` | Full-corpus band visibility, numeric band/album/producer limits, stable selection and limits across all graph views | 016 | Validated (revision 3) |
+| 020 | [`020-force-layout-cache`](020-force-layout-cache/spec.md) | E13 follow-up | `api`, `web` | Shared force-layout position cache keyed by the rendered graph, automatic settle capture, visibility toggles without re-layout (role, isolated, album decade/subgenre), stable page shell and catalog limit dropdowns | 019, 013, 011 | Implemented |
 
 The index is updated when a spec is created, approved, implemented or validated. A spec that is split or superseded keeps its number and is marked accordingly.
 

@@ -16,6 +16,7 @@ ADRs record architectural decisions and their rationale. They are never deleted:
 | [ADR-0006](ADR-0006-read-only-api.md) | Public read-only API in v0.1 | Accepted |
 | [ADR-0007](ADR-0007-credit-scope-and-recording-level-aggregation.md) | Credit scope and recording-level aggregation | Accepted |
 | [ADR-0008](ADR-0008-taxonomy-corpus-and-versioning.md) | Album-level taxonomy, corpus lifecycle and period expansion | Accepted |
+| [ADR-0009](ADR-0009-shared-layout-cache.md) | Shared force-layout position cache with a public write endpoint | Accepted |
 
 ## Template
 

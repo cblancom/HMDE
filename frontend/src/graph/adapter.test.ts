@@ -303,6 +303,7 @@ const overviewWithLayout: ProducerOverviewGraphResponse = {
   ...albumsOverviewResponse,
   layout: {
     algorithm: 'bipartite',
+    cached: false,
     nodes: [
       { id: 'producer-1', x: 100, y: 100 },
       { id: 'producer-2', x: 100, y: 200 },
@@ -478,6 +479,7 @@ describe('overview adapter', () => {
         ...overviewWithLayout,
         layout: {
           algorithm: 'bipartite',
+          cached: false,
           nodes: [{ id: 'producer-1', x: 100, y: 100 }],
         },
       },
@@ -491,6 +493,7 @@ describe('overview adapter', () => {
         ...overviewWithLayout,
         layout: {
           algorithm: 'bipartite',
+          cached: false,
           nodes: [
             { id: 'producer-1', x: 100, y: 100 },
             { id: 'producer-1', x: 200, y: 200 },

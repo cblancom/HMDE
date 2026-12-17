@@ -13,6 +13,7 @@ import {
   type GraphVariant,
 } from '../graph/forceLayouts'
 import { graphStyles } from '../graph/styles'
+import { serializePositions } from '../graph/serializePositions'
 
 cytoscape.use(d3Force)
 let fcoseAvailable = false
@@ -26,18 +27,66 @@ try {
 type PhysicsState = 'running' | 'complete' | 'frozen'
 export type { GraphVariant }
 
+export type GraphVisibility = {
+  nodeIds: Set<string>
+  edgeIds: Set<string>
+}
+
 type ProducerGraphProps = {
   graph: AdaptedGraph
   variant?: GraphVariant
   engine?: ForceEngine
   highlightSearch?: string
+  visibility?: GraphVisibility | null
+  onSettled?: (positions: Record<string, [number, number]>) => void
   onSelect?: (id: string, kind: 'node' | 'edge') => void
 }
 
+const SETTLE_SAMPLE_MS = 450
+const SETTLE_PX = 0.4
+const SETTLE_SAMPLES = 3
+const MIN_LAYOUT_SPREAD = 1
 function engineLabel(engine: ForceEngine): string {
   if (engine === 'cose') return 'CoSE'
   if (engine === 'fcose') return 'fCoSE'
   return 'd3-force'
+}
+
+function snapshotPositions(cy: cytoscape.Core): Map<string, { x: number; y: number }> {
+  const snapshot = new Map<string, { x: number; y: number }>()
+  cy.nodes().forEach((node) => {
+    const point = node.position()
+    snapshot.set(node.id(), { x: point.x, y: point.y })
+  })
+  return snapshot
+}
+
+function hasLayoutSpread(snapshot: Map<string, { x: number; y: number }>): boolean {
+  if (snapshot.size <= 1) return true
+  let minX = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let minY = Number.POSITIVE_INFINITY
+  let maxY = Number.NEGATIVE_INFINITY
+  for (const point of snapshot.values()) {
+    minX = Math.min(minX, point.x)
+    maxX = Math.max(maxX, point.x)
+    minY = Math.min(minY, point.y)
+    maxY = Math.max(maxY, point.y)
+  }
+  return maxX - minX > MIN_LAYOUT_SPREAD || maxY - minY > MIN_LAYOUT_SPREAD
+}
+
+function maxDrift(
+  previous: Map<string, { x: number; y: number }>,
+  current: Map<string, { x: number; y: number }>,
+): number {
+  let drift = 0
+  for (const [id, point] of current) {
+    const before = previous.get(id)
+    if (!before) return Number.POSITIVE_INFINITY
+    drift = Math.max(drift, Math.hypot(point.x - before.x, point.y - before.y))
+  }
+  return drift
 }
 
 export function ProducerGraph({
@@ -45,6 +94,8 @@ export function ProducerGraph({
   variant = 'ego',
   engine = DEFAULT_FORCE_ENGINE,
   highlightSearch = '',
+  visibility = null,
+  onSettled,
   onSelect,
 }: ProducerGraphProps) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -61,6 +112,10 @@ export function ProducerGraph({
   const frozenStart = staticLayout || (reducedMotion && !finiteEngine)
   const physicsRef = useRef<PhysicsState>(frozenStart ? 'frozen' : 'running')
   const onSelectRef = useRef(onSelect)
+  const onSettledRef = useRef(onSettled)
+  const settleTimerRef = useRef<number | null>(null)
+  const capturedRef = useRef(false)
+  const finiteLayoutRef = useRef(false)
   const [physics, setPhysics] = useState<PhysicsState>(frozenStart ? 'frozen' : 'running')
   const [activeEngine, setActiveEngine] = useState<ForceEngine>(engine)
   const [engineNotice, setEngineNotice] = useState<string | null>(null)
@@ -72,10 +127,60 @@ export function ProducerGraph({
     onSelectRef.current = onSelect
   }, [onSelect])
 
+  useEffect(() => {
+    onSettledRef.current = onSettled
+  }, [onSettled])
+
   const setPhysicsState = useCallback((next: PhysicsState) => {
     physicsRef.current = next
     setPhysics(next)
   }, [])
+
+  const stopSettleWatch = useCallback(() => {
+    if (settleTimerRef.current !== null) {
+      window.clearInterval(settleTimerRef.current)
+      settleTimerRef.current = null
+    }
+  }, [])
+
+  const capture = useCallback(() => {
+    const cy = cyRef.current
+    const notify = onSettledRef.current
+    if (!cy || !notify || capturedRef.current || typeof cy.nodes !== 'function') return
+    const snapshot = snapshotPositions(cy)
+    if (!hasLayoutSpread(snapshot)) return
+    capturedRef.current = true
+    notify(
+      serializePositions(Array.from(snapshot).map(([id, point]) => ({ id, ...point }))),
+    )
+  }, [])
+
+  const startSettleWatch = useCallback(() => {
+    stopSettleWatch()
+    const cy = cyRef.current
+    if (!cy || typeof cy.nodes !== 'function') return
+    let previous = snapshotPositions(cy)
+    let quietSamples = 0
+    settleTimerRef.current = window.setInterval(() => {
+      // A hidden tab pauses animation frames, so unchanged positions there do not
+      // mean the layout has settled.
+      if (typeof document !== 'undefined' && document.hidden) return
+      const current = snapshotPositions(cy)
+      if (!hasLayoutSpread(current)) {
+        quietSamples = 0
+        return
+      }
+      const drift = maxDrift(previous, current)
+      previous = current
+      quietSamples = drift < SETTLE_PX ? quietSamples + 1 : 0
+      if (quietSamples < SETTLE_SAMPLES) return
+      stopSettleWatch()
+      layoutRef.current?.stop()
+      layoutRef.current = null
+      setPhysicsState('frozen')
+      capture()
+    }, SETTLE_SAMPLE_MS)
+  }, [capture, setPhysicsState, stopSettleWatch])
 
   const fitOverview = useCallback(() => {
     const cy = cyRef.current
@@ -144,11 +249,14 @@ export function ProducerGraph({
             } catch {
               // Keep the completed layout viewport if the fit fails.
             }
+            capture()
           })
         }
         setPhysicsState('running')
+        finiteLayoutRef.current = finiteEngine
         layout.run()
         layoutRef.current = layout
+        if (!finiteEngine && onSettledRef.current) startSettleWatch()
         if (variant === 'overview' && engine === 'd3-force' && !reheat) fitOverview()
       } catch {
         layoutRef.current = null
@@ -173,6 +281,7 @@ export function ProducerGraph({
       }
     },
     [
+      capture,
       engine,
       finiteEngine,
       fitOverview,
@@ -180,6 +289,7 @@ export function ProducerGraph({
       reducedMotion,
       runStaticFallback,
       setPhysicsState,
+      startSettleWatch,
       staticLayout,
       variant,
     ],
@@ -193,9 +303,10 @@ export function ProducerGraph({
   const freeze = useCallback(() => {
     layoutRef.current?.stop()
     layoutRef.current = null
+    stopSettleWatch()
     runTokenRef.current += 1
     setPhysicsState('frozen')
-  }, [setPhysicsState])
+  }, [setPhysicsState, stopSettleWatch])
 
   useEffect(() => {
     const container = containerRef.current
@@ -213,6 +324,8 @@ export function ProducerGraph({
       return
     }
     cyRef.current = cy
+    capturedRef.current = false
+    finiteLayoutRef.current = false
 
     const onSelectEvent = (event: cytoscape.EventObject) => {
       onSelectRef.current?.(event.target.id(), event.target.isNode() ? 'node' : 'edge')
@@ -245,15 +358,36 @@ export function ProducerGraph({
         window.clearTimeout(fitTimerRef.current)
         fitTimerRef.current = null
       }
+      stopSettleWatch()
       runTokenRef.current += 1
       cy.removeListener('select', 'node, edge', onSelectEvent)
       cy.removeListener('unselect', 'node, edge', onUnselectEvent)
       layoutRef.current?.stop()
-      cy.destroy()
+      // CoSE/fCoSE schedule their own animation frames; destroying the core mid-frame
+      // throws after teardown, so detach instead and let the stopped loop exit.
+      if (finiteLayoutRef.current && typeof cy.unmount === 'function') cy.unmount()
+      else cy.destroy()
       cyRef.current = null
       layoutRef.current = null
     }
-  }, [freeze, graph, staticLayout])
+  }, [freeze, graph, staticLayout, stopSettleWatch])
+
+  useEffect(() => {
+    const cy = cyRef.current
+    if (!cy || typeof cy.nodes !== 'function' || typeof cy.edges !== 'function') return
+    const nodeIds = visibility?.nodeIds
+    const edgeIds = visibility?.edgeIds
+    const apply = () => {
+      cy.nodes().forEach((node) => {
+        node.toggleClass('graph-hidden', Boolean(nodeIds) && !nodeIds?.has(node.id()))
+      })
+      cy.edges().forEach((edge) => {
+        edge.toggleClass('graph-hidden', Boolean(edgeIds) && !edgeIds?.has(edge.id()))
+      })
+    }
+    if (typeof cy.batch === 'function') cy.batch(apply)
+    else apply()
+  }, [graph, visibility])
 
   const engineRef = useRef(engine)
   useEffect(() => {

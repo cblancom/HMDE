@@ -70,30 +70,43 @@ describe('ProducerOverviewControls', () => {
     expect(onOptionsChange).toHaveBeenCalledWith({ ...options, engine: 'fcose' })
   })
 
-  it('reports band and album limit changes', () => {
+  it('reports band and album limit changes from the catalog', () => {
     const onOptionsChange = renderControls({ bandLimit: 100, albumLimit: 500 })
 
+    expect(screen.getByLabelText('Band limit')).toHaveValue('100')
     fireEvent.change(screen.getByLabelText('Band limit'), { target: { value: '250' } })
     expect(onOptionsChange).toHaveBeenCalledWith({ ...options, bandLimit: 250, albumLimit: 500 })
 
-    fireEvent.click(screen.getByLabelText('Album limit all'))
+    fireEvent.change(screen.getByLabelText('Album limit'), { target: { value: '0' } })
     expect(onOptionsChange).toHaveBeenCalledWith({ ...options, bandLimit: 100, albumLimit: 0 })
   })
 
-  it('reports a typed producer limit on blur and supports All', () => {
+  it('offers the fixed limit catalogs', () => {
+    renderControls()
+
+    const bandOptions = Array.from(
+      (screen.getByLabelText('Band limit') as HTMLSelectElement).options,
+    ).map((option) => option.textContent)
+    expect(bandOptions).toEqual(['All', '50', '100', '250', '500'])
+
+    const albumOptions = Array.from(
+      (screen.getByLabelText('Album limit') as HTMLSelectElement).options,
+    ).map((option) => option.textContent)
+    expect(albumOptions).toEqual(['All', '100', '250', '500', '1000', '1500', '2000'])
+
+    const producerOptions = Array.from(
+      (screen.getByLabelText('Producers') as HTMLSelectElement).options,
+    ).map((option) => option.textContent)
+    expect(producerOptions).toEqual(['All', '50', '100', '250', '500', '1000'])
+  })
+
+  it('reports producer limit changes from the catalog', () => {
     const onOptionsChange = renderControls({ producerLimit: 100 })
-    const input = screen.getByRole('spinbutton', { name: 'Producers' })
 
-    fireEvent.change(input, { target: { value: '137' } })
-    expect(onOptionsChange).not.toHaveBeenCalled()
-    fireEvent.blur(input)
-    expect(onOptionsChange).toHaveBeenCalledWith({ ...options, producerLimit: 137 })
+    fireEvent.change(screen.getByLabelText('Producers'), { target: { value: '250' } })
+    expect(onOptionsChange).toHaveBeenCalledWith({ ...options, producerLimit: 250 })
 
-    fireEvent.change(input, { target: { value: '1500' } })
-    fireEvent.blur(input)
-    expect(onOptionsChange).toHaveBeenCalledWith({ ...options, producerLimit: 1000 })
-
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Producers all' }))
+    fireEvent.change(screen.getByLabelText('Producers'), { target: { value: '0' } })
     expect(onOptionsChange).toHaveBeenCalledWith({ ...options, producerLimit: 0 })
   })
 

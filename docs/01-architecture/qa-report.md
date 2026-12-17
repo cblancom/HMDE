@@ -254,9 +254,9 @@ This is an automated and scripted keyboard review, not a screen-reader certifica
 | Check | Result | Evidence |
 |---|---|---|
 | CORS origins are explicit and configurable | Pass | `backend/src/hmde/main.py:31`; default local origins in `backend/src/hmde/core/config.py:71` |
-| Only GET is allowed by CORS | Pass | Allowed-origin GET echoes the origin; POST preflight advertises only `GET`; unlisted origins receive no allow-origin header |
+| Only GET and the cache POST are allowed by CORS | Pass | Allowed-origin GET echoes the origin; unlisted origins receive no allow-origin header; `POST` is accepted only on `/api/v1/graph/producers/layouts` (SPEC-020, ADR-0009) |
 | Credentials are not allowed | Pass | `allow_credentials=False` |
-| API is read-only | Pass | All 20 OpenAPI paths expose GET only; `POST /api/v1/bands` returns 405; no write call in the service layer |
+| API is read-only except the layout cache | Pass | All paths expose GET only except `POST /api/v1/graph/producers/layouts` (SPEC-020, ADR-0009); `POST /api/v1/bands` returns 405; the cache write never touches domain tables |
 | Query parameters are bounded | Pass | Lists 1–200, search 1–200 and limit 1–50, text filters 50/200 characters, years 1960–2026, graph limits 1–1000/1–500 and edges 1–2000 |
 | Invalid input is rejected | Pass | Invalid limits and missing search terms return 422 |
 | Secrets are not tracked | Pass | `.env` is ignored and untracked; only `.env.example` is tracked; secret grep found no matches |

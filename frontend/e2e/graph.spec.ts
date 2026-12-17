@@ -39,21 +39,21 @@ test('overview filters, layouts and engines', async ({ page }) => {
   await page.goto('/graph')
   const meta = page.locator('.overview-toolbar .graph-meta')
 
-  await page.getByRole('checkbox', { name: 'Producers all' }).click()
-  await page.locator('#overview-producers').fill('10')
-  await page.locator('#overview-producers').press('Enter')
-  await expect(page).toHaveURL(/producers=10/)
-  await expect(meta).toContainText('21 nodes · 9 edges · 7 producers')
+  await page.locator('#overview-producers').selectOption('50')
+  await expect(page).toHaveURL(/producers=50/)
+  await expect(meta).toContainText('42 nodes · 30 edges · 28 producers')
+  await page.locator('#overview-producers').selectOption('0')
+  await expect(page).not.toHaveURL(/producers=/)
 
   await page.getByLabel('Highlight producer').fill('Scott')
   await expect(page.getByText('1 producer matches the highlight.')).toBeVisible()
 
   await page.locator('#overview-sort').selectOption('name')
   await expect(page).toHaveURL(/sort=name/)
-  await expect(meta).toContainText('23 nodes · 10 edges')
+  await expect(meta).toContainText('42 nodes · 30 edges')
   await page.locator('#overview-order').selectOption('asc')
   await expect(page).toHaveURL(/order=asc/)
-  await expect(meta).toContainText('21 nodes · 8 edges')
+  await expect(meta).toContainText('42 nodes · 30 edges')
 
   const isolatedToggle = page.getByLabel('Show isolated producers')
   await expect(isolatedToggle).not.toBeChecked()
@@ -101,27 +101,24 @@ test('overview band, album and band-detail producer limits', async ({ page }) =>
   await page.goto('/graph')
   const meta = page.locator('.overview-toolbar .graph-meta')
 
-  await expect(page.getByRole('spinbutton', { name: 'Band limit' })).toBeDisabled()
-  await expect(page.getByRole('checkbox', { name: 'Band limit all' })).toBeChecked()
-  await expect(page.getByRole('spinbutton', { name: 'Album limit' })).toHaveValue('500')
+  await expect(page.getByLabel('Band limit')).toHaveValue('0')
+  await expect(page.getByLabel('Album limit')).toHaveValue('500')
 
   const index = page.getByRole('complementary', { name: 'Network index' })
   await index.getByText('Bands').click()
   await expect(index.getByRole('link', { name: 'Iron Maiden' })).toBeVisible()
   await expect(index.locator('.overview-index__count').first()).toBeVisible()
 
-  await page.getByRole('checkbox', { name: 'Band limit all' }).click()
-  await expect(page).toHaveURL(/band_limit=100/)
-  await page.getByRole('spinbutton', { name: 'Band limit' }).fill('5')
-  await expect(page).toHaveURL(/band_limit=5/)
-  await expect(meta).toContainText('5 bands')
+  await page.getByLabel('Band limit').selectOption('50')
+  await expect(page).toHaveURL(/band_limit=50/)
+  await expect(meta).toContainText('14 bands')
 
   await page.getByRole('group', { name: 'Graph view' }).getByRole('button', { name: 'Albums' }).click()
   await expect(page).toHaveURL(/view=albums/)
-  await page.getByRole('spinbutton', { name: 'Album limit' }).fill('3')
-  await expect(page).toHaveURL(/album_limit=3/)
-  await expect(meta).toContainText('3 albums')
-  await page.getByRole('checkbox', { name: 'Album limit all' }).click()
+  await page.getByLabel('Album limit').selectOption('100')
+  await expect(page).toHaveURL(/album_limit=100/)
+  await expect(meta).toContainText('40 albums')
+  await page.getByLabel('Album limit').selectOption('0')
   await expect(page).toHaveURL(/album_limit=all/)
   await expect(meta).toContainText('40 albums')
 
@@ -173,6 +170,63 @@ test('overview details for producer, band and album selections', async ({ page }
   await expect(details.locator('dl').getByText('Iron Maiden', { exact: true })).toBeVisible()
   await expect(details.getByRole('link', { name: 'Open album details' })).toBeVisible()
   await expect(details.getByRole('link', { name: 'Open band details' })).toBeVisible()
+
+  expect(errors).toEqual([])
+})
+
+test('overview force layout is reusable and stays fixed while filters toggle', async ({ page }) => {
+  const errors = trackConsoleErrors(page)
+  let posted = false
+  page.on('response', (response) => {
+    if (response.url().includes('/api/v1/graph/producers/layouts') && response.request().method() === 'POST') {
+      posted = true
+    }
+  })
+
+  await page.goto('/graph?view=albums&layout=force&engine=d3-force')
+  const meta = page.locator('.producer-graph .graph-meta')
+  await expect(meta).toContainText(/Layout frozen|Static layout/, { timeout: 15_000 })
+  const settled = (await meta.textContent()) ?? ''
+
+  const isolatedToggle = page.getByLabel('Show isolated producers')
+  await isolatedToggle.click()
+  await expect(isolatedToggle).toBeChecked()
+  await expect(meta).toContainText(/Layout frozen|Static layout/)
+
+  if (!settled.includes('Static')) {
+    await expect.poll(() => posted, { timeout: 5_000 }).toBe(true)
+  }
+  await page.reload()
+  await expect(meta).toContainText('Static layout')
+  expect(errors).toEqual([])
+})
+
+test('albums decade filter changes only the visible canvas without refetching', async ({ page }) => {
+  const errors = trackConsoleErrors(page)
+  const graphRequests: string[] = []
+  page.on('request', (request) => {
+    const url = request.url()
+    if (url.includes('/api/v1/graph/producers?') && request.method() === 'GET') {
+      graphRequests.push(url)
+    }
+  })
+
+  await page.goto('/graph?view=albums&layout=force&engine=d3-force')
+  const meta = page.locator('.overview-toolbar .graph-meta')
+  const graphStatus = page.locator('.producer-graph .graph-meta')
+  await expect(graphStatus).toContainText(/Layout frozen|Static layout/, { timeout: 15_000 })
+  const before = (await meta.textContent()) ?? ''
+  const requestsBefore = graphRequests.length
+
+  await page.locator('#decade-filter').selectOption('1990s')
+  await expect(page).toHaveURL(/decade=1990s/)
+  await expect(meta).not.toHaveText(before)
+  await expect(graphStatus).toContainText(/Layout frozen|Static layout/)
+  await expect(page.getByText('Loading the producer overview…')).toHaveCount(0)
+  expect(graphRequests.length).toBe(requestsBefore)
+
+  await page.locator('#decade-filter').selectOption('')
+  await expect(meta).toHaveText(before)
 
   expect(errors).toEqual([])
 })

@@ -5,7 +5,12 @@ import type {
 } from '../api/producerGraph'
 import type { GraphRole } from '../graph/adapter'
 import { FORCE_ENGINES, type ForceEngine } from '../graph/forceLayouts'
-import { GraphLimitField } from './GraphLimitField'
+import {
+  ALBUM_LIMITS,
+  BAND_LIMITS,
+  PRODUCER_LIMITS,
+  limitLabel,
+} from '../graph/limits'
 import { PeriodFilter } from './PeriodFilter'
 import { TaxonomySelect } from './TaxonomySelect'
 
@@ -42,6 +47,33 @@ const LAYOUTS: Array<{ value: GraphLayoutMode; label: string }> = [
   { value: 'community', label: 'Community' },
 ]
 
+type LimitSelectProps = {
+  id: string
+  label: string
+  value: number
+  catalog: readonly number[]
+  onChange: (value: number) => void
+}
+
+function LimitSelect({ id, label, value, catalog, onChange }: LimitSelectProps) {
+  return (
+    <div className="field graph-field">
+      <label htmlFor={id}>{label}</label>
+      <select
+        id={id}
+        value={String(value)}
+        onChange={(event) => onChange(Number(event.target.value))}
+      >
+        {catalog.map((option) => (
+          <option key={option} value={String(option)}>
+            {limitLabel(option)}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+}
+
 export function ProducerOverviewControls({
   options,
   display,
@@ -70,19 +102,19 @@ export function ProducerOverviewControls({
         </button>
       </div>
 
-      <GraphLimitField
+      <LimitSelect
         id="overview-bands"
         label="Band limit"
         value={options.bandLimit}
-        fallback={100}
+        catalog={BAND_LIMITS}
         onChange={(bandLimit) => onOptionsChange({ ...options, bandLimit })}
       />
 
-      <GraphLimitField
+      <LimitSelect
         id="overview-albums"
         label="Album limit"
         value={options.albumLimit}
-        fallback={500}
+        catalog={ALBUM_LIMITS}
         onChange={(albumLimit) => onOptionsChange({ ...options, albumLimit })}
       />
 
@@ -131,13 +163,11 @@ export function ProducerOverviewControls({
         ) : null}
       </div>
 
-      <GraphLimitField
+      <LimitSelect
         id="overview-producers"
         label="Producers"
         value={options.producerLimit}
-        fallback={100}
-        max={1000}
-        commitOnBlur
+        catalog={PRODUCER_LIMITS}
         onChange={(producerLimit) => onOptionsChange({ ...options, producerLimit })}
       />
 

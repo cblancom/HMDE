@@ -234,6 +234,7 @@ class ProducerOverviewGraphMeta(BaseModel):
     omitted_albums: int = 0
     include_isolated: bool
     limits: ProducerOverviewGraphLimits
+    layout_key: str | None = None
 
 
 class ProducerOverviewGraphLayoutNode(BaseModel):
@@ -243,8 +244,22 @@ class ProducerOverviewGraphLayoutNode(BaseModel):
 
 
 class ProducerOverviewGraphLayout(BaseModel):
-    algorithm: Literal["bipartite", "community"]
+    algorithm: Literal["bipartite", "community", "force"]
+    cached: bool = False
     nodes: list[ProducerOverviewGraphLayoutNode]
+
+
+class ProducerOverviewLayoutCacheRequest(BaseModel):
+    analysis_run_id: UUID
+    engine: Literal["d3-force", "cose", "fcose"]
+    layout_key: str
+    positions: dict[str, tuple[float, float]]
+
+
+class ProducerOverviewLayoutCacheResponse(BaseModel):
+    layout_key: str
+    node_count: int
+    cached: bool = True
 
 
 class ProducerOverviewGraphResponse(BaseModel):

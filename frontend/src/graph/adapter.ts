@@ -37,7 +37,8 @@ export type GraphTableEdge = {
 }
 
 export type AdaptedGraphLayout = {
-  algorithm: 'bipartite' | 'community'
+  algorithm: 'bipartite' | 'community' | 'force'
+  cached?: boolean
   positions: Record<string, { x: number; y: number }>
 }
 
@@ -73,6 +74,17 @@ export type OverviewIndexRow = {
   id: string
   label: string
   count: number
+}
+
+export type OverviewVisibility = {
+  nodeIds: Set<string>
+  edgeIds: Set<string>
+  counts: OverviewCounts
+}
+
+/** Stable element id for an overview edge, shared with the fallback table. */
+export function graphEdgeId(edge: Pick<ProducerGraphEdge, 'source' | 'target' | 'role'>): string {
+  return `${edge.source}->${edge.target}:${edge.role}`
 }
 
 export type AdaptedOverviewGraph = AdaptedGraph & {
@@ -154,6 +166,92 @@ export function adaptOverviewGraph(
   validateView(response, view)
   const supportsDecade = view === 'albums'
   const supportsSubgenre = view === 'albums'
+  const nodeById = new Map(response.nodes.map((node) => [node.id, node]))
+  const selection = overviewSelection(response, view, filters)
+  const { filteredNodes, filteredEdges, degreeById } = selection
+
+  const yearRange = visibleYearRange(filteredNodes)
+  const layout = adaptLayout(response)
+  const incidentProducersById = incidentProducers(filteredEdges, nodeById)
+  const allIncidentProducersById = incidentProducers(response.edges, nodeById)
+
+  return {
+    elements: [
+      ...filteredNodes.map((node) =>
+        nodeElement(
+          node,
+          degreeById[node.id] ?? 0,
+          true,
+          yearRange,
+          layout?.positions[node.id],
+        ),
+      ),
+      ...filteredEdges.map((edge) => edgeElement(edge)),
+    ],
+    nodes: filteredNodes,
+    edges: filteredEdges,
+    tableNodes: filteredNodes.map((node) =>
+      overviewTableNode(node, incidentProducersById[node.id] ?? []),
+    ),
+    tableEdges: filteredEdges.map((edge) => tableEdge(edge, nodeById)),
+    availableDecades: uniqueDecades(response.nodes),
+    availableSubgenres: uniqueSubgenres(response.nodes),
+    supportsDecade,
+    supportsSubgenre,
+    counts: overviewCounts(filteredNodes, filteredEdges, selection),
+    degreeById,
+    incidentProducersById,
+    allIncidentProducersById,
+    yearRange,
+    layout,
+  }
+}
+
+/** Compute which nodes and edges a display filter keeps visible. */
+export function overviewVisibility(
+  response: ProducerOverviewGraphResponse,
+  view: ProducerGraphView,
+  filters: GraphFilters,
+): OverviewVisibility {
+  const selection = overviewSelection(response, view, filters)
+  return {
+    nodeIds: new Set(selection.filteredNodes.map((node) => node.id)),
+    edgeIds: new Set(selection.filteredEdges.map(graphEdgeId)),
+    counts: overviewCounts(selection.filteredNodes, selection.filteredEdges, selection),
+  }
+}
+
+type OverviewSelection = {
+  filteredNodes: ProducerGraphNode[]
+  filteredEdges: ProducerGraphEdge[]
+  degreeById: Record<string, number>
+  isolatedProducers: ProducerGraphNode[]
+  hiddenIsolatedIds: Set<string>
+}
+
+function overviewCounts(
+  filteredNodes: ProducerGraphNode[],
+  filteredEdges: ProducerGraphEdge[],
+  selection: OverviewSelection,
+): OverviewCounts {
+  return {
+    nodes: filteredNodes.length,
+    edges: filteredEdges.length,
+    producers: filteredNodes.filter((node) => node.type === 'producer').length,
+    bands: filteredNodes.filter((node) => node.type === 'band').length,
+    albums: filteredNodes.filter((node) => node.type === 'album').length,
+    isolatedProducers: selection.isolatedProducers.length,
+    hiddenIsolatedProducers: selection.hiddenIsolatedIds.size,
+  }
+}
+
+function overviewSelection(
+  response: ProducerOverviewGraphResponse,
+  view: ProducerGraphView,
+  filters: GraphFilters,
+): OverviewSelection {
+  const supportsDecade = view === 'albums'
+  const supportsSubgenre = view === 'albums'
   const activeDecade = supportsDecade ? filters.decade : ''
   const activeSubgenre = supportsSubgenre ? filters.subgenre : ''
 
@@ -201,73 +299,27 @@ export function adaptOverviewGraph(
     visibleNodeIds.add(node.id)
   }
   const filteredNodes = response.nodes.filter((node) => visibleNodeIds.has(node.id))
+  return { filteredNodes, filteredEdges, degreeById, isolatedProducers, hiddenIsolatedIds }
+}
 
-  const yearRange = visibleYearRange(filteredNodes)
-  const layout = adaptLayout(response)
-  const incidentProducersById: Record<string, ProducerGraphNode[]> = {}
-  for (const edge of filteredEdges) {
+function incidentProducers(
+  edges: ProducerGraphEdge[],
+  nodeById: Map<string, ProducerGraphNode>,
+): Record<string, ProducerGraphNode[]> {
+  const result: Record<string, ProducerGraphNode[]> = {}
+  for (const edge of edges) {
     const producer = nodeById.get(edge.source)
     if (!producer || producer.type !== 'producer') continue
-    const incident = incidentProducersById[edge.target] ?? []
+    const incident = result[edge.target] ?? []
     if (!incident.some((item) => item.id === producer.id)) incident.push(producer)
-    incidentProducersById[edge.target] = incident
+    result[edge.target] = incident
   }
-  for (const incident of Object.values(incidentProducersById)) {
-    incident.sort((left, right) => left.label.localeCompare(right.label) || left.id.localeCompare(right.id))
+  for (const incident of Object.values(result)) {
+    incident.sort(
+      (left, right) => left.label.localeCompare(right.label) || left.id.localeCompare(right.id),
+    )
   }
-
-  const allIncidentProducersById: Record<string, ProducerGraphNode[]> = {}
-  for (const edge of response.edges) {
-    const producer = nodeById.get(edge.source)
-    if (!producer || producer.type !== 'producer') continue
-    const incident = allIncidentProducersById[edge.target] ?? []
-    if (!incident.some((item) => item.id === producer.id)) incident.push(producer)
-    allIncidentProducersById[edge.target] = incident
-  }
-  for (const incident of Object.values(allIncidentProducersById)) {
-    incident.sort((left, right) => left.label.localeCompare(right.label) || left.id.localeCompare(right.id))
-  }
-
-  const counts: OverviewCounts = {
-    nodes: filteredNodes.length,
-    edges: filteredEdges.length,
-    producers: filteredNodes.filter((node) => node.type === 'producer').length,
-    bands: filteredNodes.filter((node) => node.type === 'band').length,
-    albums: filteredNodes.filter((node) => node.type === 'album').length,
-    isolatedProducers: isolatedProducers.length,
-    hiddenIsolatedProducers: hiddenIsolatedIds.size,
-  }
-
-  return {
-    elements: [
-      ...filteredNodes.map((node) =>
-        nodeElement(
-          node,
-          degreeById[node.id] ?? 0,
-          true,
-          yearRange,
-          layout?.positions[node.id],
-        ),
-      ),
-      ...filteredEdges.map((edge) => edgeElement(edge)),
-    ],
-    nodes: filteredNodes,
-    edges: filteredEdges,
-    tableNodes: filteredNodes.map((node) =>
-      overviewTableNode(node, incidentProducersById[node.id] ?? []),
-    ),
-    tableEdges: filteredEdges.map((edge) => tableEdge(edge, nodeById)),
-    availableDecades: uniqueDecades(response.nodes),
-    availableSubgenres: uniqueSubgenres(response.nodes),
-    supportsDecade,
-    supportsSubgenre,
-    counts,
-    degreeById,
-    incidentProducersById,
-    allIncidentProducersById,
-    yearRange,
-    layout,
-  }
+  return result
 }
 
 export function buildProducerIndex(nodes: ProducerGraphNode[]): OverviewIndexRow[] {
@@ -321,7 +373,11 @@ function adaptLayout(
     positions[node.id] = { x: node.x, y: node.y }
   }
   return Object.keys(positions).length === nodeIds.size
-    ? { algorithm: response.layout.algorithm, positions }
+    ? {
+        algorithm: response.layout.algorithm,
+        cached: response.layout.cached ?? false,
+        positions,
+      }
     : null
 }
 
@@ -441,7 +497,7 @@ function edgeElement(edge: ProducerGraphEdge): ElementDefinition {
   return {
     group: 'edges',
     data: {
-      id: `${edge.source}->${edge.target}:${edge.role}`,
+      id: graphEdgeId(edge),
       source: edge.source,
       target: edge.target,
       label: edge.role === 'mixed' ? 'producer' : edge.role,
@@ -485,7 +541,7 @@ function overviewTableNode(
 function tableEdge(edge: ProducerGraphEdge, nodeById: Map<string, ProducerGraphNode>): GraphTableEdge {
   const support = edge.support_ratio === null ? 'Unknown' : `${Math.round(edge.support_ratio * 100)}%`
   return {
-    id: `${edge.source}->${edge.target}:${edge.role}`,
+    id: graphEdgeId(edge),
     source: edge.source,
     target: edge.target,
     sourceLabel: nodeById.get(edge.source)?.label ?? edge.source,

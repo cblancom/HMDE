@@ -110,6 +110,59 @@ const overview = {
   meta,
 }
 
+const albumsOverview = {
+  nodes: [
+    {
+      id: 'producer-1',
+      type: 'producer',
+      label: 'Alice Producer',
+      roles: ['producer'],
+      attributes: { artist_type: 'person', album_count: 2, band_count: 1, betweenness: 0.5 },
+    },
+    {
+      id: 'album-1',
+      type: 'album',
+      label: 'Eighties Album',
+      roles: ['album'],
+      attributes: { band_name: 'Shared Band', year: 1985, decade: '1980s', primary_code: 'heavy-metal' },
+    },
+    {
+      id: 'album-2',
+      type: 'album',
+      label: 'Nineties Album',
+      roles: ['album'],
+      attributes: { band_name: 'Shared Band', year: 1991, decade: '1990s', primary_code: 'heavy-metal' },
+    },
+  ],
+  edges: [
+    {
+      source: 'producer-1',
+      target: 'album-1',
+      layer: 'producer_album',
+      role: 'producer',
+      weight: 1,
+      support_ratio: null,
+      supporting_recordings: null,
+      album_recordings: null,
+      album_count: 1,
+      evidence: {},
+    },
+    {
+      source: 'producer-1',
+      target: 'album-2',
+      layer: 'producer_album',
+      role: 'producer',
+      weight: 1,
+      support_ratio: null,
+      supporting_recordings: null,
+      album_recordings: null,
+      album_count: 1,
+      evidence: {},
+    },
+  ],
+  meta: { ...meta, view: 'albums' },
+}
+
 const taxonomy = { version: '0.2.0', nodes: [] }
 const overviewWithLayout = {
   ...overview,
@@ -224,6 +277,9 @@ function mockOverview(body: unknown = overview, status = 200) {
     '/api/v1/bands': { body: bands },
     '/api/v1/bands/band-1': { body: bandDetail },
     '/api/v1/producers/producer-1/graph': { body: producerGraph },
+    '/api/v1/graph/producers/layouts': {
+      body: { params_hash: 'abc', node_count: 2, cached: true },
+    },
     '/api/v1/graph/producers': { body, status },
   })
 }
@@ -267,6 +323,70 @@ describe('ProducerOverviewPage', () => {
     })
   })
 
+  it('applies the decade filter in the albums view as visibility without refetching the graph', async () => {
+    const fetchMock = mockOverview(albumsOverview)
+    renderOverview('/graph?view=albums')
+
+    await screen.findByRole('heading', { name: 'Producer network' })
+    expect(screen.getByText(/3 nodes/)).toBeInTheDocument()
+    const graphCalls = () =>
+      fetchMock.mock.calls.filter(([url]) =>
+        String(url).startsWith('/api/v1/graph/producers'),
+      ).length
+    const callsBefore = graphCalls()
+
+    fireEvent.change(screen.getByLabelText('Decade'), { target: { value: '1990s' } })
+    await waitFor(() => {
+      expect(screen.getByTestId('location').textContent).toContain('decade=1990s')
+    })
+    expect(screen.getByText(/2 nodes/)).toBeInTheDocument()
+    expect(graphCalls()).toBe(callsBefore)
+    expect(screen.queryByText('Loading the producer overview…')).not.toBeInTheDocument()
+  })
+
+  it('keeps the page shell while a server filter change is loading', async () => {
+    let graphCalls = 0
+    const ok = (body: unknown) => ({
+      ok: true,
+      status: 200,
+      json: async () => body,
+    })
+    const mock = vi.fn((input: RequestInfo | URL) => {
+      const url =
+        typeof input === 'string'
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url
+      if (url.startsWith('/api/v1/graph/producers/layouts')) {
+        return Promise.resolve(ok({ layout_key: 'a'.repeat(64), node_count: 0, cached: true }))
+      }
+      if (url.startsWith('/api/v1/graph/producers')) {
+        graphCalls += 1
+        return graphCalls > 1 ? new Promise(() => {}) : Promise.resolve(ok(overview))
+      }
+      if (url.startsWith('/api/v1/bands')) return Promise.resolve(ok(bands))
+      if (url.startsWith('/api/v1/taxonomy')) return Promise.resolve(ok(taxonomy))
+      if (url.startsWith('/api/v1/producers/producer-1/graph')) {
+        return Promise.resolve(ok(producerGraph))
+      }
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`))
+    })
+    vi.stubGlobal('fetch', mock)
+    renderOverview()
+
+    await screen.findByRole('heading', { name: 'Producer network' })
+    fireEvent.change(screen.getByLabelText('Band limit'), { target: { value: '50' } })
+
+    await waitFor(() => {
+      expect(screen.getByText('Updating graph…')).toBeInTheDocument()
+    })
+    expect(screen.getByRole('heading', { name: 'Producer network' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Band limit')).toBeInTheDocument()
+    expect(screen.getByTestId('producer-graph')).toBeInTheDocument()
+    expect(screen.queryByText('Loading the producer overview…')).not.toBeInTheDocument()
+  })
+
   it('requests full-corpus caps and defaults', async () => {
     const fetchMock = mockOverview()
     renderOverview()
@@ -275,10 +395,6 @@ describe('ProducerOverviewPage', () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining('band_limit=0'),
-        expect.anything(),
-      )
-      expect(fetchMock).toHaveBeenCalledWith(
-        expect.stringContaining('album_limit=500'),
         expect.anything(),
       )
       expect(fetchMock).toHaveBeenCalledWith(
@@ -293,12 +409,36 @@ describe('ProducerOverviewPage', () => {
     expect(screen.getByText(/2 bands/)).toBeInTheDocument()
   })
 
+  it('sends only the limit that applies to the active view', async () => {
+    const fetchMock = mockOverview(albumsOverview)
+    renderOverview('/graph?view=albums')
+
+    await screen.findByRole('heading', { name: 'Producer network' })
+    const graphCalls = () =>
+      fetchMock.mock.calls
+        .map(([url]) => String(url))
+        .filter((url) => url.startsWith('/api/v1/graph/producers'))
+    expect(graphCalls().some((url) => url.includes('album_limit=500'))).toBe(true)
+
+    const before = graphCalls().length
+    fireEvent.change(screen.getByLabelText('Band limit'), { target: { value: '100' } })
+    await waitFor(() => {
+      expect(screen.getByTestId('location').textContent).toContain('band_limit=100')
+    })
+    expect(graphCalls().length).toBe(before)
+
+    fireEvent.change(screen.getByLabelText('Album limit'), { target: { value: '1000' } })
+    await waitFor(() => {
+      expect(graphCalls().some((url) => url.includes('album_limit=1000'))).toBe(true)
+    })
+  })
+
   it('stores target limits in the URL and request', async () => {
     const fetchMock = mockOverview()
     renderOverview()
 
     await screen.findByRole('heading', { name: 'Producer network' })
-    fireEvent.click(screen.getByLabelText('Band limit all'))
+    fireEvent.change(screen.getByLabelText('Band limit'), { target: { value: '100' } })
     await waitFor(() => {
       expect(screen.getByTestId('location').textContent).toContain('band_limit=100')
       expect(fetchMock).toHaveBeenCalledWith(
@@ -307,8 +447,8 @@ describe('ProducerOverviewPage', () => {
       )
     })
 
-    await screen.findByLabelText('Album limit all')
-    fireEvent.click(screen.getByLabelText('Album limit all'))
+    await screen.findByLabelText('Album limit')
+    fireEvent.change(screen.getByLabelText('Album limit'), { target: { value: '0' } })
     await waitFor(() => {
       expect(screen.getByTestId('location').textContent).toContain('album_limit=all')
       expect(fetchMock).toHaveBeenCalledWith(
@@ -318,21 +458,29 @@ describe('ProducerOverviewPage', () => {
     })
   })
 
+  it('falls back to defaults for limits outside the catalog', async () => {
+    mockOverview()
+    renderOverview('/graph?band_limit=137&album_limit=42&producers=999')
+
+    await screen.findByRole('heading', { name: 'Producer network' })
+    expect(screen.getByLabelText('Band limit')).toHaveValue('0')
+    expect(screen.getByLabelText('Album limit')).toHaveValue('500')
+    expect(screen.getByLabelText('Producers')).toHaveValue('0')
+  })
+
   it('updates server parameters and keeps the URL state', async () => {
     const fetchMock = mockOverview()
     renderOverview()
 
     await screen.findByRole('heading', { name: 'Producer network' })
-    const producers = screen.getByLabelText('Producers')
-    fireEvent.change(producers, { target: { value: '10' } })
-    fireEvent.blur(producers)
+    fireEvent.change(screen.getByLabelText('Producers'), { target: { value: '250' } })
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        expect.stringContaining('producer_limit=10'),
+        expect.stringContaining('producer_limit=250'),
         expect.anything(),
       )
     })
-    expect(await screen.findByLabelText('Producers')).toHaveValue(10)
+    expect(await screen.findByLabelText('Producers')).toHaveValue('250')
   })
 
   it('hides isolated producers by default and can show them', async () => {
@@ -409,7 +557,7 @@ describe('ProducerOverviewPage', () => {
     ).toBeInTheDocument()
   })
 
-  it('selects force engines in the URL without refetching the overview', async () => {
+  it('selects force engines in the URL and refetches the cached layout', async () => {
     const fetchMock = mockOverview()
     renderOverview('/graph?layout=force')
     await screen.findByRole('heading', { name: 'Producer network' })
@@ -430,12 +578,19 @@ describe('ProducerOverviewPage', () => {
     await waitFor(() => {
       expect(screen.getByTestId('location').textContent).toContain('engine=cose')
     })
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('layout=force&engine=cose'),
+        expect.anything(),
+      )
+    })
     expect(screen.getByRole('button', { name: 'CoSE' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
-    expect(overviewCalls()).toBe(callsBefore)
+    expect(overviewCalls()).toBeGreaterThan(callsBefore)
   })
+
 
   it('normalizes unknown engines to d3-force', async () => {
     mockOverview()

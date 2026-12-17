@@ -15,6 +15,7 @@ from hmde.models.catalog import Recording, RecordingRelease, Release, ReleaseGro
 from hmde.models.credit import Credit, Role, SourceRecord
 from hmde.models.fixture import FixtureLoad
 from hmde.models.ingestion import IngestError, IngestRun, RawResponse
+from hmde.models.layout_cache import GraphLayoutCache
 from hmde.models.normalization import (
     ArtistSubgenreClassification,
     DatasetMembership,
@@ -47,6 +48,7 @@ __all__ = [
     "ExternalId",
     "FixtureLoad",
     "GraphEdge",
+    "GraphLayoutCache",
     "GraphNode",
     "IngestError",
     "IngestRun",

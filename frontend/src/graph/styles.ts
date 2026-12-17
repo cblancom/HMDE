@@ -180,4 +180,10 @@ export const graphStyles: cytoscape.StylesheetJson = [
       opacity: 0.3,
     },
   },
+  {
+    selector: '.graph-hidden',
+    style: {
+      display: 'none',
+    },
+  },
 ]

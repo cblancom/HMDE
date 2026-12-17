@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
@@ -6,6 +6,7 @@ import { getAllBands } from '../api/bands'
 import { ApiError } from '../api/client'
 import {
   getProducerOverviewGraph,
+  postLayoutCache,
   type GraphLayoutMode,
   type ProducerGraphView,
   type ProducerOverviewSort,
@@ -26,6 +27,7 @@ import {
   adaptOverviewGraph,
   buildBandIndex,
   buildProducerIndex,
+  overviewVisibility,
   type GraphRole,
 } from '../graph/adapter'
 import {
@@ -33,28 +35,34 @@ import {
   normalizeForceEngine,
   type ForceEngine,
 } from '../graph/forceLayouts'
+import {
+  ALBUM_LIMITS,
+  BAND_LIMITS,
+  PRODUCER_LIMITS,
+  parseCatalogLimit,
+} from '../graph/limits'
 
 const SORTS: ProducerOverviewSort[] = ['album_count', 'band_count', 'betweenness', 'name']
 const DEFAULT_BAND_LIMIT = 0
 const DEFAULT_ALBUM_LIMIT = 500
-const PRODUCER_LIMIT_MAX = 1000
+const DEFAULT_PRODUCER_LIMIT = 0
+const MAX_NODES = 5000
+const MAX_EDGES = 5000
 
 function parseView(value: string | null): ProducerGraphView {
   return value === 'albums' ? 'albums' : 'bands'
 }
 
 function parseProducerLimit(value: string | null): number {
-  if (!value || value === 'all') return 0
-  const parsed = Number(value)
-  if (!Number.isInteger(parsed) || parsed <= 0) return 0
-  return Math.min(parsed, PRODUCER_LIMIT_MAX)
+  return parseCatalogLimit(value, PRODUCER_LIMITS, DEFAULT_PRODUCER_LIMIT)
 }
 
-function parseTargetLimit(value: string | null, fallback: number): number {
-  if (value === 'all') return 0
-  if (!value) return fallback
-  const parsed = Number(value)
-  return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback
+function parseTargetLimit(
+  value: string | null,
+  catalog: readonly number[],
+  fallback: number,
+): number {
+  return parseCatalogLimit(value, catalog, fallback)
 }
 
 function parseSort(value: string | null): ProducerOverviewSort {
@@ -87,15 +95,13 @@ function edgeId(edge: { source: string; target: string; role: string }): string 
 function adaptResponse(
   response: Parameters<typeof adaptOverviewGraph>[0],
   view: ProducerGraphView,
-  role: OverviewDisplayOptions['role'],
-  hideIsolated: boolean,
 ) {
   try {
     return adaptOverviewGraph(response, view, {
-      role,
+      role: 'all',
       decade: '',
       subgenre: '',
-      hideIsolated,
+      hideIsolated: false,
     })
   } catch {
     return null
@@ -110,8 +116,12 @@ export function ProducerOverviewPage() {
   const [rememberedEngine, setRememberedEngine] = useState<ForceEngine>(urlEngine)
   const engine = urlEngine === DEFAULT_FORCE_ENGINE ? rememberedEngine : urlEngine
   const view = parseView(rawView)
-  const bandLimit = parseTargetLimit(searchParams.get('band_limit'), DEFAULT_BAND_LIMIT)
-  const albumLimit = parseTargetLimit(searchParams.get('album_limit'), DEFAULT_ALBUM_LIMIT)
+  const bandLimit = parseTargetLimit(searchParams.get('band_limit'), BAND_LIMITS, DEFAULT_BAND_LIMIT)
+  const albumLimit = parseTargetLimit(
+    searchParams.get('album_limit'),
+    ALBUM_LIMITS,
+    DEFAULT_ALBUM_LIMIT,
+  )
   const options: OverviewOptions = {
     view,
     producerLimit: parseProducerLimit(searchParams.get('producers')),
@@ -135,34 +145,39 @@ export function ProducerOverviewPage() {
     hideIsolated: searchParams.get('isolated') !== '1',
   }
 
+  // In the Albums view, decade and subgenre are visibility toggles over the fixed
+  // graph; only the Bands view filters producers on the server.
+  const bandsView = options.view === 'bands'
   const graphQuery = useQuery({
     queryKey: queryKeys.producerOverviewGraph({
       view: options.view,
       producers: options.producerLimit,
-      bands: options.bandLimit,
-      albums: options.albumLimit,
+      ...(bandsView
+        ? { bands: options.bandLimit, decade: options.decade, subgenre: options.subgenre }
+        : { albums: options.albumLimit }),
       sort: options.producerSort,
       order: options.order,
-      decade: options.decade,
-      subgenre: options.subgenre,
       layout: options.layout,
+      engine: options.layout === 'force' ? options.engine : undefined,
     }),
     queryFn: () =>
       getProducerOverviewGraph({
         view: options.view,
         producerLimit: options.producerLimit,
-        bandLimit: options.bandLimit,
-        albumLimit: options.albumLimit,
+        bandLimit: bandsView ? options.bandLimit : undefined,
+        albumLimit: bandsView ? undefined : options.albumLimit,
         producerSort: options.producerSort,
         order: options.order,
-        decade: options.decade || undefined,
-        subgenre: options.subgenre || undefined,
+        decade: bandsView ? options.decade || undefined : undefined,
+        subgenre: bandsView ? options.subgenre || undefined : undefined,
         includeIsolated: true,
         includeEvidence: options.view === 'bands',
-        maxNodes: 5000,
-        maxEdges: 5000,
-        layout: options.layout === 'force' ? undefined : options.layout,
+        maxNodes: MAX_NODES,
+        maxEdges: MAX_EDGES,
+        layout: options.layout,
+        engine: options.engine,
       }),
+    placeholderData: keepPreviousData,
   })
 
   const bandsQuery = useQuery({
@@ -176,15 +191,42 @@ export function ProducerOverviewPage() {
         decade: options.decade || undefined,
         subgenre: options.subgenre || undefined,
       }),
+    placeholderData: keepPreviousData,
   })
 
   const role = displayState.role
   const hideIsolated = searchParams.get('isolated') !== '1'
   const adapted = useMemo(
-    () => (graphQuery.data ? adaptResponse(graphQuery.data, view, role, hideIsolated) : null),
+    () => (graphQuery.data ? adaptResponse(graphQuery.data, view) : null),
     // eslint-disable-next-line react-hooks/preserve-manual-memoization -- search params are immutable; compiler false positive
-    [graphQuery.data, view, role, hideIsolated],
+    [graphQuery.data, view],
   )
+  const visibility = useMemo(
+    () =>
+      graphQuery.data
+        ? overviewVisibility(graphQuery.data, view, {
+            role,
+            decade: options.decade,
+            subgenre: options.subgenre,
+            hideIsolated,
+          })
+        : null,
+    // eslint-disable-next-line react-hooks/preserve-manual-memoization -- search params are immutable; compiler false positive
+    [graphQuery.data, view, role, hideIsolated, options.decade, options.subgenre],
+  )
+
+  function persistLayout(positions: Record<string, [number, number]>) {
+    const layoutKey = graphQuery.data?.meta.layout_key
+    if (!layoutKey || options.layout !== 'force') return
+    void postLayoutCache({
+      analysisRun: graphQuery.data.meta.analysis_run_id,
+      engine: options.engine,
+      layoutKey,
+      positions,
+    }).catch(() => {
+      // A failed cache write must not interrupt the graph.
+    })
+  }
 
 
   function replaceParams(next: Record<string, string | null>, replace = false) {
@@ -253,11 +295,8 @@ export function ProducerOverviewPage() {
     setSearchParams(new URLSearchParams())
   }
 
-  if (graphQuery.isPending) {
-    return <AsyncState status="loading" message="Loading the producer overview…" />
-  }
-
-  if (graphQuery.isError) {
+  const graph = graphQuery.data
+  if (graphQuery.isError && !graph) {
     const unavailable = graphQuery.error instanceof ApiError && graphQuery.error.status === 503
     return (
       <section className="page graph-page" aria-labelledby="overview-heading">
@@ -277,7 +316,10 @@ export function ProducerOverviewPage() {
     )
   }
 
-  const graph = graphQuery.data
+  if (!graph) {
+    return <AsyncState status="loading" message="Loading the producer overview…" />
+  }
+
   if (graph.nodes.length === 0) {
     return (
       <section className="page graph-page" aria-labelledby="overview-heading">
@@ -289,7 +331,10 @@ export function ProducerOverviewPage() {
     )
   }
 
-  const producerIndex = buildProducerIndex(adapted?.nodes ?? graph.nodes)
+  const visibleNodes = adapted
+    ? adapted.nodes.filter((node) => visibility?.nodeIds.has(node.id))
+    : graph.nodes
+  const producerIndex = buildProducerIndex(visibleNodes)
   const bandIndex = bandsQuery.data ? buildBandIndex(bandsQuery.data) : []
   const adaptationFailed = !adapted
   const selectedId = searchParams.get('selected') ?? ''
@@ -300,8 +345,8 @@ export function ProducerOverviewPage() {
     : []
   const search = display.producerSearch.trim().toLocaleLowerCase()
   const searchMatches =
-    adapted && search.length > 0
-      ? adapted.nodes.filter(
+    search.length > 0
+      ? visibleNodes.filter(
           (node) => node.type === 'producer' && node.label.toLocaleLowerCase().includes(search),
         ).length
       : 0
@@ -321,10 +366,14 @@ export function ProducerOverviewPage() {
   const filteredEmpty =
     Boolean(adapted) &&
     graph.edges.length > 0 &&
-    adapted !== null &&
-    adapted.counts.edges === 0 &&
+    (visibility?.counts.edges ?? 0) === 0 &&
     (activeServerFilters || activeDisplayFilters)
-
+  const visibleTableNodes = adapted
+    ? adapted.tableNodes.filter((node) => visibility?.nodeIds.has(node.id))
+    : []
+  const visibleTableEdges = adapted
+    ? adapted.tableEdges.filter((edge) => visibility?.edgeIds.has(edge.id))
+    : []
   return (
     <section className="page graph-page" aria-labelledby="overview-heading">
       <header className="page-header">
@@ -349,6 +398,11 @@ export function ProducerOverviewPage() {
           Unknown graph view. Showing bands.
         </p>
       ) : null}
+      {graphQuery.isError ? (
+        <p className="async-state" role="alert">
+          Could not update the producer overview. Showing the previous graph.
+        </p>
+      ) : null}
       {graph.meta.truncated ? (
         <p className="async-state" role="status">
           This overview is truncated at the server limits
@@ -361,16 +415,16 @@ export function ProducerOverviewPage() {
 
       <div className="overview-toolbar">
         <p className="graph-meta" role="status">
-          {adapted?.counts.nodes ?? graph.nodes.length} nodes ·{' '}
-          {adapted?.counts.edges ?? graph.edges.length} edges ·{' '}
-          {adapted?.counts.producers ?? 0} producers ·{' '}
+          {visibility?.counts.nodes ?? graph.nodes.length} nodes ·{' '}
+          {visibility?.counts.edges ?? graph.edges.length} edges ·{' '}
+          {visibility?.counts.producers ?? 0} producers ·{' '}
           {options.view === 'bands'
             ? `${graph.meta.returned_bands} bands`
             : `${graph.meta.returned_albums} albums`}{' '}
           · {graph.meta.analysis_version}
-          {display.hideIsolated && adapted
-            ? ` · ${adapted.counts.hiddenIsolatedProducers} isolated ${
-                adapted.counts.hiddenIsolatedProducers === 1 ? 'producer' : 'producers'
+          {display.hideIsolated && visibility
+            ? ` · ${visibility.counts.hiddenIsolatedProducers} isolated ${
+                visibility.counts.hiddenIsolatedProducers === 1 ? 'producer' : 'producers'
               } hidden`
             : ''}
         </p>
@@ -421,6 +475,12 @@ export function ProducerOverviewPage() {
         </div>
       ) : null}
 
+      {graphQuery.isFetching ? (
+        <p className="async-state" role="status">
+          Updating graph…
+        </p>
+      ) : null}
+
       <div
         className={`overview-workspace${
           indexOpen ? '' : ' overview-workspace--index-closed'
@@ -436,15 +496,17 @@ export function ProducerOverviewPage() {
           />
         ) : null}
         <div className="overview-graph-column">
-          {adapted ? (
-            <ProducerGraph
-              graph={adapted}
-              variant="overview"
-              engine={options.engine}
-              highlightSearch={display.producerSearch}
-              onSelect={(id) => updateSelected(id)}
-            />
-          ) : null}
+      {adapted ? (
+        <ProducerGraph
+          graph={adapted}
+          variant="overview"
+          engine={options.engine}
+          highlightSearch={display.producerSearch}
+          visibility={visibility}
+          onSettled={persistLayout}
+          onSelect={(id) => updateSelected(id)}
+        />
+      ) : null}
         </div>
         {detailsOpen ? (
           <div className="overview-details-column">
@@ -459,7 +521,7 @@ export function ProducerOverviewPage() {
         ) : null}
       </div>
       <GraphLegend yearRange={adapted?.yearRange} />
-      <GraphFallbackTable nodes={adapted?.tableNodes ?? []} edges={adapted?.tableEdges ?? []} />
+      <GraphFallbackTable nodes={visibleTableNodes} edges={visibleTableEdges} />
       <p>
         <Link to="/producers">← Back to producers</Link>
       </p>

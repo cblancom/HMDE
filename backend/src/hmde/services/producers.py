@@ -40,6 +40,7 @@ from hmde.services.graph_layouts import (
     compute_bipartite_layout,
     compute_community_layout,
 )
+from hmde.services.layout_cache import get_cached_layout, layout_graph_hash
 
 PRODUCER_ALBUM = "producer_album"
 PRODUCER_BAND = "producer_band"
@@ -277,6 +278,7 @@ def get_producer_overview_graph(
     max_nodes: int = 1000,
     max_edges: int = 2000,
     layout: str | None = None,
+    engine: str | None = None,
 ) -> ProducerOverviewGraphResponse:
     all_nodes = {
         node.id: node
@@ -476,10 +478,13 @@ def get_producer_overview_graph(
         )
         for edge in selected_edges
     ]
+    layout_key = _layout_graph_key(node_payload, edge_payload) if layout == "force" else None
     layout_payload = _overview_layout_payload(
         session,
         run,
         layout=layout,
+        engine=engine,
+        layout_key=layout_key,
         selected_nodes=selected_nodes,
         selected_producer_ids=selected_producer_ids,
         selected_edges=selected_edges,
@@ -508,6 +513,7 @@ def get_producer_overview_graph(
             max_nodes=max_nodes,
             max_edges=max_edges,
         ),
+        layout_key=layout_key,
     )
     return ProducerOverviewGraphResponse(
         nodes=node_payload,
@@ -561,11 +567,23 @@ def _dataset_band_nodes(session: Session, *, run: AnalysisRun) -> list[GraphNode
     return nodes
 
 
+def _layout_graph_key(
+    node_payload: list[ProducerGraphNode],
+    edge_payload: list[ProducerGraphEdge],
+) -> str:
+    return layout_graph_hash(
+        [(node.id, node.type) for node in node_payload],
+        [(edge.source, edge.target) for edge in edge_payload],
+    )
+
+
 def _overview_layout_payload(
     session: Session,
     run: AnalysisRun,
     *,
     layout: str | None,
+    engine: str | None = None,
+    layout_key: str | None = None,
     selected_nodes: set[UUID],
     selected_producer_ids: set[UUID],
     selected_edges: list[GraphEdge],
@@ -573,6 +591,33 @@ def _overview_layout_payload(
 ) -> ProducerOverviewGraphLayout | None:
     if layout is None:
         return None
+    if layout == "force":
+        node_ids = sorted(
+            {
+                str(all_nodes[node_id].entity_id)
+                for node_id in selected_nodes
+                if node_id in all_nodes
+            }
+        )
+        if layout_key is None:
+            return None
+        positions = get_cached_layout(
+            session,
+            run=run,
+            engine=engine or "",
+            layout_key=layout_key,
+            required_ids=node_ids,
+        )
+        if positions is None:
+            return None
+        return ProducerOverviewGraphLayout(
+            algorithm="force",
+            cached=True,
+            nodes=[
+                ProducerOverviewGraphLayoutNode(id=UUID(node_id), x=x, y=y)
+                for node_id, (x, y) in sorted(positions.items())
+            ],
+        )
     try:
         node_ids = [
             all_nodes[node_id].entity_id for node_id in selected_nodes if node_id in all_nodes

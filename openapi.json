@@ -1825,10 +1825,16 @@
           "algorithm": {
             "enum": [
               "bipartite",
-              "community"
+              "community",
+              "force"
             ],
             "title": "Algorithm",
             "type": "string"
+          },
+          "cached": {
+            "default": false,
+            "title": "Cached",
+            "type": "boolean"
           },
           "nodes": {
             "items": {
@@ -1924,6 +1930,17 @@
           "include_isolated": {
             "title": "Include Isolated",
             "type": "boolean"
+          },
+          "layout_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layout Key"
           },
           "limits": {
             "$ref": "#/components/schemas/ProducerOverviewGraphLimits"
@@ -2031,6 +2048,76 @@
           "meta"
         ],
         "title": "ProducerOverviewGraphResponse",
+        "type": "object"
+      },
+      "ProducerOverviewLayoutCacheRequest": {
+        "properties": {
+          "analysis_run_id": {
+            "format": "uuid",
+            "title": "Analysis Run Id",
+            "type": "string"
+          },
+          "engine": {
+            "enum": [
+              "d3-force",
+              "cose",
+              "fcose"
+            ],
+            "title": "Engine",
+            "type": "string"
+          },
+          "layout_key": {
+            "title": "Layout Key",
+            "type": "string"
+          },
+          "positions": {
+            "additionalProperties": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Positions",
+            "type": "object"
+          }
+        },
+        "required": [
+          "analysis_run_id",
+          "engine",
+          "layout_key",
+          "positions"
+        ],
+        "title": "ProducerOverviewLayoutCacheRequest",
+        "type": "object"
+      },
+      "ProducerOverviewLayoutCacheResponse": {
+        "properties": {
+          "cached": {
+            "default": true,
+            "title": "Cached",
+            "type": "boolean"
+          },
+          "layout_key": {
+            "title": "Layout Key",
+            "type": "string"
+          },
+          "node_count": {
+            "title": "Node Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "layout_key",
+          "node_count"
+        ],
+        "title": "ProducerOverviewLayoutCacheResponse",
         "type": "object"
       },
       "SearchAlbumItem": {
@@ -3439,7 +3526,8 @@
                 {
                   "enum": [
                     "bipartite",
-                    "community"
+                    "community",
+                    "force"
                   ],
                   "type": "string"
                 },
@@ -3448,6 +3536,27 @@
                 }
               ],
               "title": "Layout"
+            }
+          },
+          {
+            "in": "query",
+            "name": "engine",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "d3-force",
+                    "cose",
+                    "fcose"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Engine"
             }
           },
           {
@@ -3491,6 +3600,47 @@
           }
         },
         "summary": "Get Producer Overview Graph Endpoint",
+        "tags": [
+          "graph"
+        ]
+      }
+    },
+    "/api/v1/graph/producers/layouts": {
+      "post": {
+        "operationId": "put_producer_overview_layout_endpoint_api_v1_graph_producers_layouts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProducerOverviewLayoutCacheRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProducerOverviewLayoutCacheResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Producer Overview Layout Endpoint",
         "tags": [
           "graph"
         ]

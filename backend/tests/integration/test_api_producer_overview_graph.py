@@ -217,3 +217,102 @@ def test_overview_default_run(api_client, network_analysis_run, view: str) -> No
     response = api_client.get("/api/v1/graph/producers", params={"view": view})
     assert response.status_code == 200
     assert response.json()["meta"]["analysis_run_id"] == str(network_analysis_run)
+
+
+def test_overview_force_layout_cache_round_trip(api_client, network_analysis_run) -> None:
+    params = {
+        "analysis_run": str(network_analysis_run),
+        "view": "bands",
+        "max_nodes": 5000,
+        "max_edges": 5000,
+    }
+    miss = api_client.get(
+        "/api/v1/graph/producers", params={**params, "layout": "force", "engine": "d3-force"}
+    )
+    assert miss.status_code == 200
+    assert miss.json()["layout"] is None
+
+    body = miss.json()
+    positions = {node["id"]: [float(index), 0.0] for index, node in enumerate(body["nodes"])}
+    layout_key = body["meta"]["layout_key"]
+    assert isinstance(layout_key, str)
+    payload = {
+        "analysis_run_id": str(network_analysis_run),
+        "engine": "d3-force",
+        "layout_key": layout_key,
+        "positions": positions,
+    }
+    saved = api_client.post("/api/v1/graph/producers/layouts", json=payload)
+    assert saved.status_code == 200
+    assert saved.json()["node_count"] == len(positions)
+    assert saved.json()["layout_key"] == layout_key
+
+    hit = api_client.get(
+        "/api/v1/graph/producers", params={**params, "layout": "force", "engine": "d3-force"}
+    )
+    assert hit.status_code == 200
+    layout = hit.json()["layout"]
+    assert layout["algorithm"] == "force"
+    assert layout["cached"] is True
+    assert {item["id"] for item in layout["nodes"]} == set(positions)
+
+    other_engine = api_client.get(
+        "/api/v1/graph/producers", params={**params, "layout": "force", "engine": "cose"}
+    )
+    assert other_engine.status_code == 200
+    assert other_engine.json()["layout"] is None
+
+
+def test_force_layout_write_rejects_foreign_and_invalid_payloads(
+    api_client, network_analysis_run
+) -> None:
+    base = {
+        "analysis_run_id": str(network_analysis_run),
+        "engine": "d3-force",
+        "layout_key": "0" * 64,
+    }
+    foreign = api_client.post(
+        "/api/v1/graph/producers/layouts",
+        json={**base, "positions": {"00000000-0000-0000-0000-000000000000": [0, 0]}},
+    )
+    assert foreign.status_code == 409
+
+    missing_run = api_client.post(
+        "/api/v1/graph/producers/layouts",
+        json={
+            **base,
+            "analysis_run_id": "00000000-0000-0000-0000-000000000000",
+            "positions": {},
+        },
+    )
+    assert missing_run.status_code == 404
+
+    bad_engine = api_client.post(
+        "/api/v1/graph/producers/layouts",
+        json={**base, "engine": "spring", "positions": {}},
+    )
+    assert bad_engine.status_code == 422
+
+    bad_key = api_client.post(
+        "/api/v1/graph/producers/layouts",
+        json={**base, "layout_key": "nope", "positions": {}},
+    )
+    assert bad_key.status_code == 422
+
+    empty_positions = api_client.post(
+        "/api/v1/graph/producers/layouts",
+        json={**base, "positions": {}},
+    )
+    assert empty_positions.status_code == 422
+
+    identical_positions = api_client.post(
+        "/api/v1/graph/producers/layouts",
+        json={
+            **base,
+            "positions": {
+                "11111111-1111-1111-1111-111111111111": [0, 0],
+                "22222222-2222-2222-2222-222222222222": [0, 0],
+            },
+        },
+    )
+    assert identical_positions.status_code == 422
