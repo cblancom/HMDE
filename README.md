@@ -51,7 +51,10 @@ MusicBrainz and normalized with a curated subgenre taxonomy.
 | Producer–band edges | 1,700 |
 | Communities | 325 |
 
-For the full breakdown see [Analysis v0.3.0](docs/03-data/analysis-v0.3.0.md).
+For the full breakdown see [Analysis v0.3.0](docs/03-data/analysis-v0.3.0.md), and browse
+the complete corpus as Markdown: [bands](docs/03-data/bands-v0.3.0.md),
+[albums](docs/03-data/albums-v0.3.0.md) and
+[producers](docs/03-data/producers-v0.3.0.md).
 
 ## Technology
 

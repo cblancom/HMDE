@@ -1,7 +1,7 @@
 # HMDE reference documentation
 
 - **Status:** Reference index
-- **Version:** 0.5
+- **Version:** 0.6
 - **Date:** 2026-11-13
 
 This directory contains stable project reference material: vision, scope, architecture, data, ADRs and research reports. It does not contain active SDD work.
@@ -34,6 +34,10 @@ Operational entry points:
 | [EDA metrics](03-data/eda-metrics.md) | E6 exploratory analysis and metric definitions |
 | [Producer network analysis](03-data/network-analysis.md) | E7 producer–album and producer–band graph analysis |
 | [Read-only API v1](03-data/api-v1.md) | E8 entity, analytics, taxonomy and graph endpoints |
+| [Analysis v0.3.0](03-data/analysis-v0.3.0.md) | v0.3.0 corpus breakdown |
+| [Bands v0.3.0](03-data/bands-v0.3.0.md) | Full band listing (509 rows) |
+| [Albums v0.3.0](03-data/albums-v0.3.0.md) | Full album listing (4,826 rows) |
+| [Producers v0.3.0](03-data/producers-v0.3.0.md) | Full producer listing (1,444 rows) |
 | [Frontend entity explorer](01-architecture/frontend.md) | E9 routes, studio-ledger design, state and accessibility |
 
 ## Sources of truth
