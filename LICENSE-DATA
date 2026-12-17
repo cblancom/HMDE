@@ -1,0 +1,25 @@
+# Data license — HMDE curated data
+
+The code in this repository is licensed under the [MIT License](LICENSE).
+
+The curated data files under `data/` are licensed separately under the
+**Creative Commons Attribution 4.0 International** license
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). You are free to
+share and adapt them for any purpose, including commercial use, provided you
+give appropriate credit, provide a link to the license and indicate whether
+changes were made.
+
+Curated data covered by this license includes, without limitation:
+
+- seed lists and batch/candidate files under `data/seed-lists/` and the
+  active pointer `data/seed-list.json`;
+- the album taxonomy `data/taxonomy.json`;
+- classification maps and overrides under `data/classifications/`;
+- quality rule catalogues and exception baselines under `data/quality/`;
+- metric catalogues under `data/metrics/`;
+- the deterministic E2 test fixtures under `data/fixtures/e2/`.
+
+Data derived from MusicBrainz (stored outside Git under `data/ingestions/`,
+`data/normalization/`, `data/analysis/` and `data/network/`) inherits the
+public-domain dedication of its source. MusicBrainz data is provided under
+CC0; see <https://musicbrainz.org/doc/About/Data_License>.

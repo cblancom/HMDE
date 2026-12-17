@@ -1,7 +1,7 @@
 # HMDE reference documentation
 
 - **Status:** Reference index
-- **Version:** 0.4
+- **Version:** 0.5
 - **Date:** 2026-11-13
 
 This directory contains stable project reference material: vision, scope, architecture, data, ADRs and research reports. It does not contain active SDD work.
@@ -22,6 +22,7 @@ Operational entry points:
 | [Roadmap](00-vision/roadmap.md) | Long-term plan by stage, dependencies and exit gates |
 | [Glossary](00-vision/glossary.md) | Domain and methodology vocabulary |
 | [Architecture](01-architecture/overview.md) | Architectural style, components, flows and technology |
+| [Operations](01-architecture/operations.md) | Local development, data pipeline, migrations and troubleshooting |
 | [Data model v0](01-architecture/data-model.md) | Conceptual model; E2/E4 physical schema and taxonomy/lifecycle |
 | [ER diagram](01-architecture/er-diagram.md) | Physical E2/E4 tables, relationships and delete rules |
 | [Conventions](01-architecture/conventions.md) | Detailed code style, testing and working boundaries |
